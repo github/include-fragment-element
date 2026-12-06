@@ -105,6 +105,8 @@ The [`<details-menu>`][menu] element uses this technique to defer loading menu c
 
 [menu]: https://github.com/github/details-menu-element
 
+The `data` getter and `load()` method return a promise for the `src` value at the time they are called. Changing `src` does not retarget an already-started request.
+
 ## Patterns
 
 Deferring the display of markup is typically done in the following usage patterns.

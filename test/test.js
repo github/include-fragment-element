@@ -86,6 +86,15 @@ function when(el, eventType) {
   })
 }
 
+async function errorFrom(promise) {
+  try {
+    await promise
+    return null
+  } catch (error) {
+    return error
+  }
+}
+
 setup(function () {
   count = 0
   window.IncludeFragmentElement.prototype.fetch = function (request) {
@@ -156,6 +165,119 @@ suite('include-fragment-element', function () {
     const html = await el.data
     assert.equal('<div id="replaced">hello</div>', html)
   })
+
+  for (const api of ['data', 'load']) {
+    const read = el => {
+      if (api === 'data') return el.data
+      return el.load()
+    }
+
+    test(`${api} keeps concurrent requests bound to their source`, async function () {
+      const el = document.createElement('include-fragment')
+      el.src = '/hello'
+      const first = read(el)
+      el.src = '/one-two'
+      const second = read(el)
+
+      assert.deepEqual(await Promise.all([first, second]), [
+        '<div id="replaced">hello</div>',
+        '<p id="one">one</p><p id="two">two</p>',
+      ])
+    })
+
+    test(`${api} still resolves its original source after src is removed`, async function () {
+      const el = document.createElement('include-fragment')
+      el.src = '/hello'
+      const pending = read(el)
+      el.removeAttribute('src')
+
+      assert.equal(await pending, '<div id="replaced">hello</div>')
+    })
+
+    test(`${api} does not retarget a request when loadstart changes src`, async function () {
+      const el = document.createElement('include-fragment')
+      el.src = '/hello'
+      el.addEventListener('loadstart', () => (el.src = '/one-two'), {once: true})
+
+      assert.equal(await read(el), '<div id="replaced">hello</div>')
+      assert.equal(await read(el), '<p id="one">one</p><p id="two">two</p>')
+    })
+
+    test(`${api} preserves an original request failure when src changes`, async function () {
+      const el = document.createElement('include-fragment')
+      el.src = '/boom'
+      const pending = errorFrom(read(el))
+      el.src = '/hello'
+      const current = read(el)
+
+      assert.instanceOf(await pending, Error)
+      assert.equal(await current, '<div id="replaced">hello</div>')
+    })
+
+    test(`${api} snapshots each of three rapid source changes`, async function () {
+      const el = document.createElement('include-fragment')
+      el.src = '/hello'
+      const first = read(el)
+      el.src = '/one-two'
+      const second = read(el)
+      el.src = '/count'
+      const third = read(el)
+
+      assert.deepEqual(await Promise.all([first, second, third]), [
+        '<div id="replaced">hello</div>',
+        '<p id="one">one</p><p id="two">two</p>',
+        '1',
+      ])
+      assert.equal(count, 1)
+    })
+
+    test(`${api} coalesces pending cache reads before a source change`, async function () {
+      const el = document.createElement('include-fragment')
+      el.src = '/count'
+      const first = read(el)
+      const cached = read(el)
+      el.src = '/hello'
+      const current = read(el)
+
+      assert.deepEqual(await Promise.all([first, cached, current]), ['1', '1', '<div id="replaced">hello</div>'])
+      assert.equal(count, 1)
+    })
+
+    test(`${api} reuses the cache when src is unchanged`, async function () {
+      const el = document.createElement('include-fragment')
+      el.src = '/count'
+
+      assert.deepEqual(await Promise.all([read(el), read(el)]), ['1', '1'])
+      assert.equal(await read(el), '1')
+      assert.equal(count, 1)
+    })
+
+    test(`${api} rejects when called without src`, async function () {
+      const el = document.createElement('include-fragment')
+      const error = await errorFrom(read(el))
+
+      assert.instanceOf(error, Error)
+      assert.match(error.message, /missing src/)
+    })
+
+    test(`${api} preserves event order when request construction fails`, async function () {
+      const el = document.createElement('include-fragment')
+      el.src = '/hello'
+      el.request = () => {
+        throw new Error('request failed')
+      }
+      const events = []
+      for (const type of ['loadstart', 'error', 'loadend']) {
+        el.addEventListener(type, () => events.push(type))
+      }
+      const finished = when(el, 'loadend')
+      const error = await errorFrom(read(el))
+      await finished
+
+      assert.match(error.message, /request failed/)
+      assert.deepEqual(events, ['loadstart', 'error', 'loadend'])
+    })
+  }
 
   test('skips cache when using refetch', async function () {
     const el = document.createElement('include-fragment')

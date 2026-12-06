@@ -238,8 +238,11 @@ export class IncludeFragmentElement extends HTMLElement {
     // which states events must be dispatched after "queue a task".
     // https://www.w3.org/TR/html52/semantics-embedded-content.html#the-img-element
     try {
-      await this.#task(['loadstart'])
-      const response = await this.fetch(this.request())
+      const loadstart = this.#task(['loadstart'])
+      // Keep the request aligned with its cache entry if src changes before loadstart.
+      const request = this.request()
+      await loadstart
+      const response = await this.fetch(request)
       const ct = response.headers.get('Content-Type')
       if (!isWildcard(this.accept) && (!ct || !ct.includes(this.accept ? this.accept : 'text/html'))) {
         throw new Error(`Failed to load resource: expected ${this.accept || 'text/html'} but was ${ct}`)
