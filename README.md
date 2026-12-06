@@ -105,7 +105,7 @@ The [`<details-menu>`][menu] element uses this technique to defer loading menu c
 
 [menu]: https://github.com/github/details-menu-element
 
-The `data` getter and `load()` method return a promise for the `src` value at the time they are called. Changing `src` does not retarget an already-started request.
+The `data` getter and `load()` method return a promise for the `src` value at the time they are called. Changing `src` or `accept` does not retarget or reconfigure an already-started request, including its response content-type validation.
 
 ## Patterns
 

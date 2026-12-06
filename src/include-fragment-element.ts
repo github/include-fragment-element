@@ -239,13 +239,14 @@ export class IncludeFragmentElement extends HTMLElement {
     // https://www.w3.org/TR/html52/semantics-embedded-content.html#the-img-element
     try {
       const loadstart = this.#task(['loadstart'])
-      // Keep the request aligned with its cache entry if src changes before loadstart.
+      // Keep request and validation settings aligned if attributes change before loadstart.
       const request = this.request()
+      const accept = this.accept || 'text/html'
       await loadstart
       const response = await this.fetch(request)
       const ct = response.headers.get('Content-Type')
-      if (!isWildcard(this.accept) && (!ct || !ct.includes(this.accept ? this.accept : 'text/html'))) {
-        throw new Error(`Failed to load resource: expected ${this.accept || 'text/html'} but was ${ct}`)
+      if (!isWildcard(accept) && (!ct || !ct.includes(accept))) {
+        throw new Error(`Failed to load resource: expected ${accept} but was ${ct}`)
       }
       if (response.status !== 200) {
         throw new Error(`Failed to load resource: the server responded with a status of ${response.status}`)

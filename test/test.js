@@ -260,6 +260,74 @@ suite('include-fragment-element', function () {
       assert.match(error.message, /missing src/)
     })
 
+    for (const [src, accept, expected] of [
+      ['/hello', 'text/html', '<div id="replaced">hello</div>'],
+      ['/fragment', 'text/fragment+html', '<div id="fragment">fragment</div>'],
+      ['/test.js', '*/*', 'alert("what")'],
+    ]) {
+      test(`${api} keeps ${accept} validation bound to its request`, async function () {
+        const el = document.createElement('include-fragment')
+        el.src = src
+        el.accept = accept
+        const first = read(el)
+        el.src = accept === 'text/fragment+html' ? '/hello' : '/fragment'
+        el.accept = accept === 'text/fragment+html' ? 'text/html' : 'text/fragment+html'
+        const current = read(el)
+
+        assert.deepEqual(await Promise.all([first, current]), [
+          expected,
+          accept === 'text/fragment+html' ? '<div id="replaced">hello</div>' : '<div id="fragment">fragment</div>',
+        ])
+      })
+    }
+
+    test(`${api} does not accept an old mismatching response after accept becomes a wildcard`, async function () {
+      const el = document.createElement('include-fragment')
+      el.src = '/test.js'
+      el.accept = 'text/html'
+      const pending = errorFrom(read(el))
+      el.src = '/hello'
+      el.accept = '*/*'
+      const current = read(el)
+
+      const error = await pending
+      assert.instanceOf(error, Error)
+      assert.match(error.message, /expected text\/html but was text\/javascript/)
+      assert.equal(await current, '<div id="replaced">hello</div>')
+    })
+
+    test(`${api} keeps its accept value when loadstart changes it`, async function () {
+      const el = document.createElement('include-fragment')
+      el.src = '/fragment'
+      el.accept = 'text/fragment+html'
+      el.addEventListener('loadstart', () => (el.accept = 'text/html'), {once: true})
+
+      assert.equal(await read(el), '<div id="fragment">fragment</div>')
+    })
+
+    test(`${api} keeps its accept value while fetch is in progress`, async function () {
+      const el = document.createElement('include-fragment')
+      el.src = '/fragment'
+      el.accept = 'text/fragment+html'
+      const fetchForRequest = el.fetch.bind(el)
+      el.fetch = request => {
+        el.accept = 'text/html'
+        return fetchForRequest(request)
+      }
+
+      assert.equal(await read(el), '<div id="fragment">fragment</div>')
+    })
+
+    for (const accept of ['text/fragment+html', '*/*']) {
+      test(`${api} still supports an unchanged ${accept} accept value`, async function () {
+        const el = document.createElement('include-fragment')
+        el.src = accept === '*/*' ? '/test.js' : '/fragment'
+        el.accept = accept
+
+        assert.equal(await read(el), accept === '*/*' ? 'alert("what")' : '<div id="fragment">fragment</div>')
+      })
+    }
+
     test(`${api} preserves event order when request construction fails`, async function () {
       const el = document.createElement('include-fragment')
       el.src = '/hello'

@@ -2,4 +2,4 @@
 "@github/include-fragment-element": patch
 ---
 
-Keep pending data and load() requests bound to their original source when src changes before loadstart.
+Keep pending data and load() requests and response validation bound to their original source and accept values when attributes change before loadstart.
