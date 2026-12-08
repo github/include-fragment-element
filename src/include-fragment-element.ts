@@ -206,13 +206,13 @@ export class IncludeFragmentElement extends HTMLElement {
     if (cachedData && cachedData.src === src) {
       return cachedData.data
     } else {
-      let data: Promise<string | CSPTrustedHTMLToStringable>
-      if (src) {
-        data = this.#fetchDataWithEvents()
-      } else {
-        data = Promise.reject(new Error('missing src'))
-      }
+      // Publish the pending promise before the public request hook can re-enter.
+      let resolveData!: (value: CachedData['data']) => void
+      const data = new Promise<string | CSPTrustedHTMLToStringable>(resolve => {
+        resolveData = resolve
+      })
       privateData.set(this, {src, data})
+      resolveData(src ? this.#fetchDataWithEvents() : Promise.reject(new Error('missing src')))
       return data
     }
   }
@@ -238,11 +238,20 @@ export class IncludeFragmentElement extends HTMLElement {
     // which states events must be dispatched after "queue a task".
     // https://www.w3.org/TR/html52/semantics-embedded-content.html#the-img-element
     try {
-      await this.#task(['loadstart'])
-      const response = await this.fetch(this.request())
+      const loadstart = this.#task(['loadstart'])
+      let request: Request
+      let accept: string
+      // Keep loadstart ahead of promise rejection if request construction fails.
+      try {
+        request = this.request()
+        accept = this.accept || 'text/html'
+      } finally {
+        await loadstart
+      }
+      const response = await this.fetch(request)
       const ct = response.headers.get('Content-Type')
-      if (!isWildcard(this.accept) && (!ct || !ct.includes(this.accept ? this.accept : 'text/html'))) {
-        throw new Error(`Failed to load resource: expected ${this.accept || 'text/html'} but was ${ct}`)
+      if (!isWildcard(accept) && (!ct || !ct.includes(accept))) {
+        throw new Error(`Failed to load resource: expected ${accept} but was ${ct}`)
       }
       if (response.status !== 200) {
         throw new Error(`Failed to load resource: the server responded with a status of ${response.status}`)
