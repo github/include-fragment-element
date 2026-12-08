@@ -243,6 +243,27 @@ suite('include-fragment-element', function () {
       assert.equal(count, 1)
     })
 
+    for (const observedApi of ['data', 'load']) {
+      test(`${api} caches its pending request before the request hook observes ${observedApi}`, async function () {
+        const el = document.createElement('include-fragment')
+        el.src = '/count'
+        const request = el.request.bind(el)
+        let requestCalls = 0
+        let observed
+        el.request = () => {
+          requestCalls++
+          if (requestCalls === 1) observed = observedApi === 'data' ? el.data : el.load()
+          return request()
+        }
+
+        const pending = read(el)
+
+        assert.deepEqual(await Promise.all([pending, observed]), ['1', '1'])
+        assert.equal(requestCalls, 1)
+        assert.equal(count, 1)
+      })
+    }
+
     test(`${api} reuses the cache when src is unchanged`, async function () {
       const el = document.createElement('include-fragment')
       el.src = '/count'
@@ -352,6 +373,35 @@ suite('include-fragment-element', function () {
       assert.match(requestError.message, /request failed/)
       assert.deepEqual(events, ['loadstart', 'rejected', 'error', 'loadend'])
     })
+  }
+
+  for (const trigger of ['src', 'connection']) {
+    for (const acceptFirst of [true, false]) {
+      test(`eager ${trigger} snapshots accept configured ${
+        acceptFirst ? 'before' : 'after'
+      } loading starts`, async function () {
+        const el = document.createElement('include-fragment')
+        const fetchForRequest = el.fetch.bind(el)
+        const acceptHeaders = []
+        el.fetch = request => {
+          acceptHeaders.push(request.headers.get('Accept'))
+          return fetchForRequest(request)
+        }
+        if (trigger === 'src') document.body.append(el)
+        else el.src = '/fragment'
+
+        const finished = when(el, acceptFirst ? 'include-fragment-replaced' : 'error')
+        if (acceptFirst) el.accept = 'text/fragment+html'
+        if (trigger === 'src') el.src = '/fragment'
+        else document.body.append(el)
+        if (!acceptFirst) el.accept = 'text/fragment+html'
+        await finished
+
+        assert.deepEqual(acceptHeaders, [acceptFirst ? 'text/fragment+html' : 'text/html'])
+        if (acceptFirst) assert.equal(document.querySelector('#fragment').textContent, 'fragment')
+        else assert.isTrue(el.classList.contains('is-error'))
+      })
+    }
   }
 
   test('skips cache when using refetch', async function () {

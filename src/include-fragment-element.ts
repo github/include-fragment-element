@@ -206,13 +206,13 @@ export class IncludeFragmentElement extends HTMLElement {
     if (cachedData && cachedData.src === src) {
       return cachedData.data
     } else {
-      let data: Promise<string | CSPTrustedHTMLToStringable>
-      if (src) {
-        data = this.#fetchDataWithEvents()
-      } else {
-        data = Promise.reject(new Error('missing src'))
-      }
+      // Publish the pending promise before the public request hook can re-enter.
+      let resolveData!: (value: CachedData['data']) => void
+      const data = new Promise<string | CSPTrustedHTMLToStringable>(resolve => {
+        resolveData = resolve
+      })
       privateData.set(this, {src, data})
+      resolveData(src ? this.#fetchDataWithEvents() : Promise.reject(new Error('missing src')))
       return data
     }
   }
