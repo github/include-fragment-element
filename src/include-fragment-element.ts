@@ -239,10 +239,15 @@ export class IncludeFragmentElement extends HTMLElement {
     // https://www.w3.org/TR/html52/semantics-embedded-content.html#the-img-element
     try {
       const loadstart = this.#task(['loadstart'])
-      // Keep request and validation settings aligned if attributes change before loadstart.
-      const request = this.request()
-      const accept = this.accept || 'text/html'
-      await loadstart
+      let request: Request
+      let accept: string
+      // Keep loadstart ahead of promise rejection if request construction fails.
+      try {
+        request = this.request()
+        accept = this.accept || 'text/html'
+      } finally {
+        await loadstart
+      }
       const response = await this.fetch(request)
       const ct = response.headers.get('Content-Type')
       if (!isWildcard(accept) && (!ct || !ct.includes(accept))) {

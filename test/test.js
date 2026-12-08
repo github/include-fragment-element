@@ -328,7 +328,7 @@ suite('include-fragment-element', function () {
       })
     }
 
-    test(`${api} preserves event order when request construction fails`, async function () {
+    test(`${api} preserves promise and event order when request construction fails`, async function () {
       const el = document.createElement('include-fragment')
       el.src = '/hello'
       el.request = () => {
@@ -339,11 +339,18 @@ suite('include-fragment-element', function () {
         el.addEventListener(type, () => events.push(type))
       }
       const finished = when(el, 'loadend')
-      const error = await errorFrom(read(el))
+      let requestError
+      try {
+        await read(el)
+      } catch (caught) {
+        events.push('rejected')
+        requestError = caught
+      }
       await finished
 
-      assert.match(error.message, /request failed/)
-      assert.deepEqual(events, ['loadstart', 'error', 'loadend'])
+      assert.instanceOf(requestError, Error)
+      assert.match(requestError.message, /request failed/)
+      assert.deepEqual(events, ['loadstart', 'rejected', 'error', 'loadend'])
     })
   }
 
