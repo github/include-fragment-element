@@ -105,6 +105,10 @@ The [`<details-menu>`][menu] element uses this technique to defer loading menu c
 
 [menu]: https://github.com/github/details-menu-element
 
+The `data` getter and `load()` method return a promise for the `src` value at the time they are called. Changing `src` or `accept` does not retarget or reconfigure an already-started request, including its response content-type validation.
+
+Automatic eager loads capture request settings immediately as well. Configure `accept` before setting `src` on a connected element, or before connecting an element that already has `src`. Setting `accept` immediately afterward does not reconfigure that request.
+
 ## Patterns
 
 Deferring the display of markup is typically done in the following usage patterns.
