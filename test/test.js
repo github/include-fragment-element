@@ -161,6 +161,26 @@ suite('include-fragment-element', function () {
     assert.equal('INCLUDE-FRAGMENT', el.nodeName)
   })
 
+  test('copies a preconnection nonce property to the shadow style', function () {
+    const container = document.createElement('div')
+    const el = document.createElement('include-fragment')
+    el.nonce = 'test-nonce'
+    container.appendChild(el)
+
+    document.body.appendChild(container)
+    assert.equal('test-nonce', el.nonce)
+    const style = el.shadowRoot.querySelector('style')
+    assert.equal('test-nonce', style.nonce)
+
+    container.removeChild(el)
+    document.body.appendChild(el)
+    assert.equal(style, el.shadowRoot.querySelector('style'))
+
+    const noNonce = document.createElement('include-fragment')
+    document.body.appendChild(noNonce)
+    assert.equal('', noNonce.shadowRoot.querySelector('style').nonce)
+  })
+
   test('src property', function () {
     const el = document.createElement('include-fragment')
     assert.equal(null, el.getAttribute('src'))
@@ -543,6 +563,71 @@ suite('include-fragment-element', function () {
 
     assert(div.firstChild.loading, 'eager')
   })
+
+  test('switching a connected element to lazy observes its existing source until visible', async function () {
+    const div = document.createElement('div')
+    div.hidden = true
+    const elem = document.createElement('include-fragment')
+    elem.src = '/hello'
+    let replacements = 0
+    elem.addEventListener('include-fragment-replace', event => {
+      replacements++
+      if (replacements === 1) event.preventDefault()
+    })
+    div.append(elem)
+    const loaded = when(elem, 'loadend')
+    document.body.append(div)
+    await loaded
+    assert.equal(replacements, 1)
+    elem.loading = 'lazy'
+
+    await new Promise(resolve => {
+      const observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => !entry.isIntersecting)) {
+          observer.disconnect()
+          resolve()
+        }
+      })
+      observer.observe(elem)
+    })
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    assert.equal(replacements, 1)
+
+    const replaced = when(elem, 'include-fragment-replaced')
+    div.hidden = false
+    await replaced
+    assert.equal(replacements, 2)
+    assert.equal(div.querySelector('#replaced').textContent, 'hello')
+  })
+
+  for (const mode of ['changed', 'initial', 'removed source']) {
+    test(`lazy loading waits for a later source (${mode})`, async function () {
+      const elem = document.createElement('include-fragment')
+      elem.textContent = 'loading'
+      if (mode !== 'changed') elem.loading = 'lazy'
+      if (mode === 'removed source') elem.src = '/hello'
+      document.body.append(elem)
+      if (mode === 'changed') elem.loading = 'lazy'
+      if (mode === 'removed source') elem.removeAttribute('src')
+
+      await new Promise(resolve => {
+        const observer = new IntersectionObserver(entries => {
+          if (entries.some(entry => entry.isIntersecting)) {
+            observer.disconnect()
+            resolve()
+          }
+        })
+        observer.observe(elem)
+      })
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      assert.notOk(elem.classList.contains('is-error'))
+
+      const replaced = when(elem, 'include-fragment-replaced')
+      elem.src = '/hello'
+      await replaced
+      assert.equal(document.querySelector('#replaced').textContent, 'hello')
+    })
+  }
 
   test('loading=lazy loads if already visible on page', async function () {
     const div = document.createElement('div')
