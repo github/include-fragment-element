@@ -111,6 +111,14 @@ const responses = {
       },
     )
   },
+  '/sanitize-table-row': function () {
+    return new Response('<tr id="sanitize-row"><td onclick="window.cellPayloadExecuted = true">hello</td></tr>', {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html',
+      },
+    })
+  },
   '/sanitize-iframe-srcdoc': function () {
     return new Response(
       '<div id="sanitize-target"><iframe srcdoc="&lt;script&gt;window.iframePayloadExecuted = true&lt;/script&gt;"></iframe></div>',
@@ -718,6 +726,42 @@ suite('include-fragment-element', function () {
 
       assert.equal(document.querySelector('#sanitize-target iframe'), null)
     })
+
+    test('keeps table row and cell structure while sanitizing', async function () {
+      const table = document.createElement('table')
+      table.innerHTML = `<tbody><include-fragment src="/sanitize-table-row"></include-fragment></tbody>`
+      document.body.append(table)
+      const fragment = table.querySelector('include-fragment')
+
+      await when(fragment, 'include-fragment-replaced')
+
+      const cell = table.querySelector('tr#sanitize-row > td')
+      assert.ok(cell)
+      assert.equal(cell.textContent, 'hello')
+      assert.equal(cell.getAttribute('onclick'), null)
+    })
+
+    for (const [name, preload] of [
+      ['load()', el => el.load()],
+      ['.data', el => el.data],
+    ]) {
+      test(`sanitizes a response cached by ${name} before a policy was installed`, async function () {
+        const el = document.createElement('include-fragment')
+        el.setAttribute('src', '/sanitize-onerror')
+        await preload(el)
+
+        IncludeFragmentElement.setCSPTrustedTypesPolicy({createHTML: htmlText => htmlText})
+        const div = document.createElement('div')
+        document.body.append(div)
+        const replaced = when(el, 'include-fragment-replaced')
+        div.append(el)
+        await replaced
+
+        const img = div.querySelector('#sanitize-target img')
+        assert.ok(img)
+        assert.equal(img.getAttribute('onerror'), null)
+      })
+    }
 
     test('does not run the default sanitizer when a CSP trusted types policy is configured', async function () {
       IncludeFragmentElement.setCSPTrustedTypesPolicy({

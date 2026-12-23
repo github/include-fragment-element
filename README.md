@@ -140,7 +140,7 @@ IncludeFragmentElement.setCSPTrustedTypesPolicy(policy);
 
 Note that:
 
-- If no CSP trusted types policy is set, fetched HTML is run through [DOMPurify](https://github.com/cure53/DOMPurify)'s default allowlist-based sanitizer before being inserted into the page. Setting a policy (as above) takes full responsibility for sanitization and bypasses this default.
+- If a response was not processed by a CSP trusted types policy, it is run through [DOMPurify](https://github.com/cure53/DOMPurify)'s default allowlist-based sanitizer before being inserted into the page. A policy (as above) takes full responsibility for sanitizing the responses it processes. Responses fetched before the policy was set are still run through DOMPurify.
 - Only a single policy can be set, shared by all `IncludeFragmentElement` fetches.
 - You should call `setCSPTrustedTypesPolicy()` ahead of any other load of `include-fragment-element` in your code.
   - If your policy itself requires asynchronous work to construct, you can also pass a `Promise<TrustedTypePolicy>`.

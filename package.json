@@ -22,12 +22,13 @@
     "lint:fix": "eslint --fix . --ext .js,.ts",
     "prebuild": "npm run clean && npm run lint && mkdir dist",
     "bundle": "esbuild --bundle dist/index.js --keep-names --outfile=dist/bundle.js --format=esm",
-    "build": "tsc && npm run bundle && npm  run manifest",
+    "build": "tsc && npm run vendor && npm run bundle && npm  run manifest",
     "prepublishOnly": "npm run build",
     "pretest": "npm run build",
     "test": "web-test-runner",
     "postpublish": "npm publish --ignore-scripts --@github:registry='https://npm.pkg.github.com'",
-    "manifest": "custom-elements-manifest analyze"
+    "manifest": "custom-elements-manifest analyze",
+    "vendor": "esbuild dist/include-fragment-element.js --bundle --format=esm --keep-names --outfile=dist/include-fragment-element.js --allow-overwrite"
   },
   "prettier": "@github/prettier-config",
   "devDependencies": {
@@ -37,6 +38,7 @@
     "@web/dev-server-esbuild": "^0.4.1",
     "@web/test-runner": "^0.19.0",
     "@web/test-runner-playwright": "^0.11.0",
+    "dompurify": "^3.5.2",
     "esbuild": "^0.28.1",
     "eslint": "^8.42.0",
     "eslint-plugin-custom-elements": "^0.0.8",
@@ -47,8 +49,5 @@
   "customElements": "custom-elements.json",
   "eslintIgnore": [
     "dist/"
-  ],
-  "dependencies": {
-    "dompurify": "^3.4.16"
-  }
+  ]
 }

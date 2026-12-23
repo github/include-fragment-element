@@ -1,8 +1,13 @@
 import DOMPurify from 'dompurify'
 
+interface FetchedData {
+  html: string | CSPTrustedHTMLToStringable
+  // Whether a CSP Trusted Types policy processed this particular response.
+  processedByPolicy: boolean
+}
 interface CachedData {
   src: string
-  data: Promise<string | CSPTrustedHTMLToStringable>
+  data: Promise<FetchedData>
 }
 const privateData = new WeakMap<IncludeFragmentElement, CachedData>()
 
@@ -163,27 +168,27 @@ export class IncludeFragmentElement extends HTMLElement {
     this.#busy = true
     this.#observer.unobserve(this)
     try {
-      const data = await this.#getData()
-      if (data instanceof Error) {
-        throw data
+      const {html, processedByPolicy} = await this.#getData()
+      if (html instanceof Error) {
+        throw html
       }
       // Until TypeScript is natively compatible with CSP trusted types, we
       // have to treat this as a string here.
       // https://github.com/microsoft/TypeScript-DOM-lib-generator/pull/1246
-      const dataTreatedAsString = data as string
-
-      // When no CSP Trusted Types policy has been configured, the response is
-      // untrusted markup. Run it through a vetted allowlist-based sanitizer
-      // (DOMPurify) before insertion, as recommended in the README's CSP
-      // Trusted Types example, to protect against XSS by default.
-      const safeDataTreatedAsString = cspTrustedTypesPolicyPromise
-        ? dataTreatedAsString
-        : DOMPurify.sanitize(dataTreatedAsString)
+      const dataTreatedAsString = html as string
 
       const template = document.createElement('template')
       // eslint-disable-next-line github/no-inner-html
-      template.innerHTML = safeDataTreatedAsString
-      const fragment = document.importNode(template.content, true)
+      template.innerHTML = dataTreatedAsString
+      // A response that no CSP Trusted Types policy has processed is untrusted
+      // markup, so run it through DOMPurify before insertion. This sanitizes the
+      // parsed nodes rather than the string, which keeps context-dependent
+      // markup such as table rows intact. Template contents are inert, so
+      // nothing executes before this point.
+      const content = processedByPolicy
+        ? template.content
+        : (DOMPurify.sanitize(template.content, {RETURN_DOM_FRAGMENT: true}) as DocumentFragment)
+      const fragment = document.importNode(content, true)
       const canceled = !this.dispatchEvent(
         new CustomEvent('include-fragment-replace', {
           cancelable: true,
@@ -204,13 +209,13 @@ export class IncludeFragmentElement extends HTMLElement {
     }
   }
 
-  async #getData(): Promise<string | CSPTrustedHTMLToStringable> {
+  async #getData(): Promise<FetchedData> {
     const src = this.src
     const cachedData = privateData.get(this)
     if (cachedData && cachedData.src === src) {
       return cachedData.data
     } else {
-      let data: Promise<string | CSPTrustedHTMLToStringable>
+      let data: Promise<FetchedData>
       if (src) {
         data = this.#fetchDataWithEvents()
       } else {
@@ -222,11 +227,11 @@ export class IncludeFragmentElement extends HTMLElement {
   }
 
   async #getStringOrErrorData(): Promise<string> {
-    const data = await this.#getData()
-    if (data instanceof Error) {
-      throw data
+    const {html} = await this.#getData()
+    if (html instanceof Error) {
+      throw html
     }
-    return data.toString()
+    return html.toString()
   }
 
   // Functional stand in for the W3 spec "queue a task" paradigm
@@ -237,7 +242,7 @@ export class IncludeFragmentElement extends HTMLElement {
     }
   }
 
-  async #fetchDataWithEvents(): Promise<string | CSPTrustedHTMLToStringable> {
+  async #fetchDataWithEvents(): Promise<FetchedData> {
     // We mimic the same event order as <img>, including the spec
     // which states events must be dispatched after "queue a task".
     // https://www.w3.org/TR/html52/semantics-embedded-content.html#the-img-element
@@ -253,17 +258,19 @@ export class IncludeFragmentElement extends HTMLElement {
       }
 
       const responseText: string = await response.text()
-      let data: string | CSPTrustedHTMLToStringable = responseText
+      let html: string | CSPTrustedHTMLToStringable = responseText
+      let processedByPolicy = false
       if (cspTrustedTypesPolicyPromise) {
         const cspTrustedTypesPolicy = await cspTrustedTypesPolicyPromise
-        data = cspTrustedTypesPolicy.createHTML(responseText, response)
+        html = cspTrustedTypesPolicy.createHTML(responseText, response)
+        processedByPolicy = true
       }
 
       // Dispatch `load` and `loadend` async to allow
       // the `load()` promise to resolve _before_ these
       // events are fired.
       this.#task(['load', 'loadend'])
-      return data
+      return {html, processedByPolicy}
     } catch (error) {
       // Dispatch `error` and `loadend` async to allow
       // the `load()` promise to resolve _before_ these
